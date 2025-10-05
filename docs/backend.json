@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "User": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User",
+      "type": "object",
+      "description": "Represents a user account in the LocalCoin Marketplace.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the user account."
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address of the user.",
+          "format": "email"
+        },
+        "userName": {
+          "type": "string",
+          "description": "User's display name or username."
+        },
+        "profilePicture": {
+          "type": "string",
+          "description": "URL to the user's profile picture (optional).",
+          "format": "uri"
+        },
+        "isMerchant": {
+          "type": "boolean",
+          "description": "Indicates whether the user has a merchant account."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "The users preferred language"
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "userName"
+      ]
+    },
+    "MerchantProfile": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "MerchantProfile",
+      "type": "object",
+      "description": "Represents a merchant's profile and storefront information.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the merchant profile."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Reference to User. (Relationship: User 1:1 MerchantProfile)"
+        },
+        "storeName": {
+          "type": "string",
+          "description": "Name of the merchant's store."
+        },
+        "storeDescription": {
+          "type": "string",
+          "description": "Description of the merchant's store and offerings."
+        },
+        "location": {
+          "type": "string",
+          "description": "GPS coordinates or address of the store."
+        },
+        "category": {
+          "type": "string",
+          "description": "Category of the merchant (e.g., hotel, bar, restaurant)."
+        },
+        "iban": {
+          "type": "string",
+          "description": "IBAN number of the Euro zone account"
+        },
+        "usAccount": {
+          "type": "string",
+          "description": "US account of the USD account."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "storeName",
+        "storeDescription",
+        "location",
+        "category"
+      ]
+    },
+    "Service": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Service",
+      "type": "object",
+      "description": "Represents a service or item offered by a merchant.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the service."
+        },
+        "merchantProfileId": {
+          "type": "string",
+          "description": "Reference to MerchantProfile. (Relationship: MerchantProfile 1:N Service)"
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the service or item."
+        },
+        "description": {
+          "type": "string",
+          "description": "Description of the service or item."
+        },
+        "price": {
+          "type": "number",
+          "description": "Price of the service or item in LocalCoin."
+        },
+        "images": {
+          "type": "array",
+          "description": "An array of urls to the images.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "keywords": {
+          "type": "array",
+          "description": "Keywords for the service that can be used in searches",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "merchantProfileId",
+        "name",
+        "description",
+        "price"
+      ]
+    },
+    "ChatMessage": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "ChatMessage",
+      "type": "object",
+      "description": "Represents a single chat message between a user and a merchant.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the chat message."
+        },
+        "senderId": {
+          "type": "string",
+          "description": "Reference to User or MerchantProfile. ID of the user/merchant sending the message."
+        },
+        "receiverId": {
+          "type": "string",
+          "description": "Reference to User or MerchantProfile. ID of the user/merchant receiving the message."
+        },
+        "message": {
+          "type": "string",
+          "description": "Text content of the chat message."
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "Timestamp of when the message was sent.",
+          "format": "date-time"
+        },
+        "translatedMessage": {
+          "type": "string",
+          "description": "Text content of the chat message translated to the users language."
+        }
+      },
+      "required": [
+        "id",
+        "senderId",
+        "receiverId",
+        "message",
+        "timestamp"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/users/{userId}",
+        "definition": {
+          "entityName": "User",
+          "schema": {
+            "$ref": "#/backend/entities/User"
+          },
+          "description": "Stores user profiles. Path-based ownership ensures only the user can access their data.",
+          "params": [
+            {
+              "name": "userId",
+              "description": "The unique identifier of the user."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/merchant_profiles/{merchantProfileId}",
+        "definition": {
+          "entityName": "MerchantProfile",
+          "schema": {
+            "$ref": "#/backend/entities/MerchantProfile"
+          },
+          "description": "Stores merchant profiles. Includes 'userId' to link to the user account.",
+          "params": [
+            {
+              "name": "merchantProfileId",
+              "description": "The unique identifier of the merchant profile."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/merchant_profiles/{merchantProfileId}/services/{serviceId}",
+        "definition": {
+          "entityName": "Service",
+          "schema": {
+            "$ref": "#/backend/entities/Service"
+          },
+          "description": "Stores services offered by merchants. Includes denormalized 'merchantProfileId' for authorization independence.",
+          "params": [
+            {
+              "name": "merchantProfileId",
+              "description": "The unique identifier of the merchant profile."
+            },
+            {
+              "name": "serviceId",
+              "description": "The unique identifier of the service."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/chats/{chatId}/messages/{messageId}",
+        "definition": {
+          "entityName": "ChatMessage",
+          "schema": {
+            "$ref": "#/backend/entities/ChatMessage"
+          },
+          "description": "Stores chat messages between users and merchants.",
+          "params": [
+            {
+              "name": "chatId",
+              "description": "The unique identifier of the chat."
+            },
+            {
+              "name": "messageId",
+              "description": "The unique identifier of the message."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore structure is designed to support the LocalCoin Marketplace application, emphasizing secure and scalable data management. It leverages path-based ownership for user-specific data and membership maps for collaborative access. Denormalization is used to ensure authorization independence, removing the need for `get()` calls in security rules, thus improving performance and security. Structural segregation is applied to maintain a homogeneous security posture within collections.\n\n*   **User Data:** User profiles are stored under `/users/{userId}`, ensuring only the user can access their data. Merchant profiles, linked 1:1 to users, reside under `/merchant_profiles/{merchantProfileId}` but also include the `userId` for direct association.\n*   **Merchant Services:** Services offered by merchants are stored under `/merchant_profiles/{merchantProfileId}/services/{serviceId}`, inheriting the merchant profile ID for easy querying. The `merchantProfileId` field is denormalized into the service document to ensure Authorization Independence. This structure is chosen over a top-level `/services` collection to facilitate simpler security rules based on merchant ownership.\n*   **Chat Messages:** Chat messages are stored in a subcollection `chats/{chatId}/messages/{messageId}`. Each chat document includes `user_id` and `merchant_profile_id` which can be referenced for easy querying. Each message includes the `senderId` and `receiverId` to make the queries performant.\n\nThis structure ensures Authorization Independence by denormalizing authorization data, supports required QAPs through structural segregation and membership models, and enhances debuggability via clear intent and explicit state modeling."
+  }
+}

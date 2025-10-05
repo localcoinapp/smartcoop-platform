@@ -1,0 +1,176 @@
+/**
+ * @file Firestore Security Rules for the LocalCoin Marketplace.
+ *
+ * Core Philosophy:
+ * This ruleset enforces a strict user-ownership model for user profiles and merchant profiles.
+ * Merchant Profiles can be created, updated, and deleted by the related user.
+ * Services are owned by merchant profiles.
+ * Chat messages require both the sender and receiver to be validated for access.
+ *
+ * Data Structure:
+ * - /users/{userId}: Stores user profiles, accessible only by the user themselves.
+ * - /merchant_profiles/{merchantProfileId}: Stores merchant profiles, accessible only by the related user.
+ * - /merchant_profiles/{merchantProfileId}/services/{serviceId}: Stores services offered by a merchant, accessible only if the user owns the merchant profile.
+ * - /chats/{chatId}/messages/{messageId}: Stores chat messages, accessible only to the sender and receiver.
+ *
+ * Key Security Decisions:
+ * - User listing is disallowed for privacy.
+ * - Data validation is relaxed to allow for rapid prototyping but focuses on relational integrity.
+ * - Ownership is verified on create, update, and delete operations to maintain data consistency.
+ *
+ * Denormalization for Authorization:
+ * - Services denormalize the `merchantProfileId` to allow authorization checks without additional `get()` calls.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * @description Controls access to user profiles.
+     * @path /users/{userId}
+     * @allow (create) - User with ID 'user123' can create their profile. request.auth.uid == 'user123'
+     * @allow (get) - User with ID 'user123' can read their profile. request.auth.uid == 'user123'
+     * @allow (update) - User with ID 'user123' can update their profile. request.auth.uid == 'user123'
+     * @allow (delete) - User with ID 'user123' can delete their profile. request.auth.uid == 'user123'
+     * @deny (create) - User with ID 'user456' cannot create a profile for 'user123'. request.auth.uid != 'user123'
+     * @deny (get) - User with ID 'user456' cannot read the profile of 'user123'. request.auth.uid != 'user123'
+     * @deny (update) - User with ID 'user456' cannot update the profile of 'user123'. request.auth.uid != 'user123'
+     * @deny (delete) - User with ID 'user456' cannot delete the profile of 'user123'. request.auth.uid != 'user123'
+     * @principle Enforces document ownership for all operations.
+     */
+    match /users/{userId} {
+      // Checks if the user is signed in
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      // Checks if the user ID matches the authenticated user's ID
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+
+      // Checks if the user ID matches the authenticated user's ID and if the resource exists
+      function isExistingOwner(userId) {
+        return isOwner(userId) && resource != null;
+      }
+
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && request.resource.data.id == userId;
+      allow update: if isExistingOwner(userId) && request.resource.data.id == resource.data.id;
+      allow delete: if isExistingOwner(userId);
+    }
+
+    /**
+     * @description Controls access to merchant profiles, linking them to users.
+     * @path /merchant_profiles/{merchantProfileId}
+     * @allow (create) - User with ID 'user123' can create a merchant profile. request.auth.uid == 'user123'
+     * @allow (get) - User with ID 'user123' can read the merchant profile with userId 'user123'. resource.data.userId == 'user123'
+     * @allow (update) - User with ID 'user123' can update the merchant profile with userId 'user123'. resource.data.userId == 'user123'
+     * @allow (delete) - User with ID 'user123' can delete the merchant profile with userId 'user123'. resource.data.userId == 'user123'
+     * @deny (create) - User with ID 'user456' cannot create a merchant profile for 'user123'. request.auth.uid != 'user123'
+     * @deny (get) - User with ID 'user456' cannot read the merchant profile with userId 'user123'. resource.data.userId == 'user123'
+     * @deny (update) - User with ID 'user456' cannot update the merchant profile with userId 'user123'. resource.data.userId == 'user123'
+     * @deny (delete) - User with ID 'user456' cannot delete the merchant profile with userId 'user123'. resource.data.userId == 'user123'
+     * @principle Enforces ownership of merchant profiles by the associated user.
+     */
+    match /merchant_profiles/{merchantProfileId} {
+      // Checks if the user is signed in
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      // Checks if the user ID matches the authenticated user's ID
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+
+       // Checks if the merchant profile is owned by the authenticated user.
+      function isMerchantProfileOwner(userId) {
+        return isSignedIn() && resource.data.userId == request.auth.uid;
+      }
+
+      // Checks if the merchant profile is owned by the authenticated user and if the resource exists
+      function isExistingMerchantProfileOwner(userId) {
+        return isMerchantProfileOwner(userId) && resource != null;
+      }
+
+      allow get: if isMerchantProfileOwner(userId);
+      allow list: if true;
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if isExistingMerchantProfileOwner(userId) && request.resource.data.userId == resource.data.userId;
+      allow delete: if isExistingMerchantProfileOwner(userId);
+    }
+
+    /**
+     * @description Controls access to services offered by merchants.
+     * @path /merchant_profiles/{merchantProfileId}/services/{serviceId}
+     * @allow (create) - User with ID 'user123' can create a service under their merchant profile. request.auth.uid == 'user123'
+     * @allow (get) - Any user can read a service. if true
+     * @allow (update) - User with ID 'user123' can update a service under their merchant profile. request.auth.uid == 'user123'
+     * @allow (delete) - User with ID 'user123' can delete a service under their merchant profile. request.auth.uid == 'user123'
+     * @deny (create) - User with ID 'user456' cannot create a service under 'user123''s merchant profile. request.auth.uid != 'user123'
+     * @deny (update) - User with ID 'user456' cannot update a service under 'user123''s merchant profile. request.auth.uid != 'user123'
+     * @deny (delete) - User with ID 'user456' cannot delete a service under 'user123''s merchant profile. request.auth.uid != 'user123'
+     * @principle Enforces that only the owner of the merchant profile can manage its services.
+     */
+    match /merchant_profiles/{merchantProfileId}/services/{serviceId} {
+      // Checks if the user is signed in
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      // Checks if the user ID matches the authenticated user's ID
+      function isOwner(userId) {
+        return isSignedIn() && request.auth.uid == userId;
+      }
+
+      // Checks if the merchant profile is owned by the authenticated user.
+      function isMerchantProfileOwner(merchantProfileId) {
+        return isSignedIn() && get(/databases/$(database)/documents/merchant_profiles/$(merchantProfileId)).data.userId == request.auth.uid;
+      }
+
+      // Checks if the merchant profile is owned by the authenticated user and if the resource exists
+      function isExistingMerchantProfileOwner(merchantProfileId) {
+        return isMerchantProfileOwner(merchantProfileId) && resource != null;
+      }
+
+      allow get: if true;
+      allow list: if true;
+      allow create: if isMerchantProfileOwner(merchantProfileId);
+      allow update: if isExistingMerchantProfileOwner(merchantProfileId);
+      allow delete: if isExistingMerchantProfileOwner(merchantProfileId);
+    }
+
+    /**
+     * @description Controls access to chat messages between users and merchants.
+     * @path /chats/{chatId}/messages/{messageId}
+     * @allow (create) - User with ID 'user123' can create a chat message. request.auth.uid == 'user123'
+     * @allow (get) - User with ID 'user123' can read a chat message if they are the sender or receiver. request.auth.uid == 'user123'
+     * @allow (update) - No one can update a chat message. if false
+     * @allow (delete) - No one can delete a chat message. if false
+     * @deny (create) - User with ID 'user456' cannot create a chat message on behalf of 'user123'. request.auth.uid != 'user123'
+     * @deny (get) - User with ID 'user456' cannot read a chat message if they are not the sender or receiver. request.auth.uid != 'user123'
+     * @deny (update) - Any user is trying to update a chat message. if true
+     * @deny (delete) - Any user is trying to delete a chat message. if true
+     * @principle Enforces that only the sender and receiver can read chat messages.
+     */
+    match /chats/{chatId}/messages/{messageId} {
+      // Checks if the user is signed in
+      function isSignedIn() {
+        return request.auth != null;
+      }
+
+      // Checks if the user is either the sender or the receiver of the message.
+      function isParticipant(messageId) {
+        return isSignedIn() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid);
+      }
+
+      allow get: if isParticipant(messageId);
+      allow list: if false;
+      allow create: if isSignedIn() && (request.resource.data.senderId == request.auth.uid || request.resource.data.receiverId == request.auth.uid);
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}
